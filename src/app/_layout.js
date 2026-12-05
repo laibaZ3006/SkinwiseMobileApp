@@ -1,16 +1,23 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AppProvider } from '../context/AppContext';
 
 export default function RootLayout() {
   return (
-    <>
-      <StatusBar style="dark" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: '#FFFFFF' },
-        }}
-      />
-    </>
+    <SafeAreaProvider>
+      <AppProvider>
+        <StatusBar style="dark" />
+
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: {
+              backgroundColor: '#FFFFFF',
+            },
+          }}
+        />
+      </AppProvider>
+    </SafeAreaProvider>
   );
 }
