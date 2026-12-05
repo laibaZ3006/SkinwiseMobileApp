@@ -1,356 +1,384 @@
-
-import { useRouter } from 'expo-router';
+import {
+  useLocalSearchParams,
+  useRouter,
+} from 'expo-router';
 import { useState } from 'react';
 import {
-  SafeAreaView,
+  Alert,
   ScrollView,
-  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useApp } from '../context/AppContext';
 
-const COLORS = {
-  background: '#FFFFFF',
-  lilac: '#EDE4F6',
-  lilacDark: '#80649B',
-  lilacText: '#59466D',
-  matcha: '#DDEBCF',
-  matchaDark: '#668052',
-  pink: '#F9E0E9',
-  pinkDark: '#C77F9B',
-  text: '#37313D',
-  muted: '#89818F',
-  border: '#EAE5EE',
-  white: '#FFFFFF',
-};
-
-const budgetOptions = [
+const budgets = [
   'Under Rs. 1,000',
-  'Rs. 1,000 – 2,500',
-  'Rs. 2,500 – 5,000',
-  'Above Rs. 5,000',
+  'Rs. 1,000 - 2,500',
+  'Rs. 2,500 - 5,000',
+  'Rs. 5,000+',
 ];
 
-const concernOptions = [
-  'Acne',
-  'Oiliness',
-  'Dryness',
-  'Sensitivity',
-  'Dark spots',
-  'Uneven skin tone',
-  'Dullness',
-  'Texture',
+const concerns = [
+  { name: 'Acne', emoji: '🌸' },
+  { name: 'Oiliness', emoji: '✨' },
+  { name: 'Dryness', emoji: '💧' },
+  { name: 'Sensitivity', emoji: '🌷' },
+  { name: 'Dark spots', emoji: '☀️' },
+  { name: 'Uneven texture', emoji: '🌿' },
 ];
 
 const ingredientOptions = [
   'Fragrance',
   'Alcohol',
   'Essential oils',
-  'Parabens',
-  'Sulfates',
-  'Salicylic acid',
-  'Retinol',
-  'Other',
+  'Artificial dyes',
 ];
 
 export default function QuestionnaireScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
 
-  const [budget, setBudget] = useState('');
-  const [selectedConcerns, setSelectedConcerns] = useState([]);
-  const [selectedIngredients, setSelectedIngredients] = useState([]);
-  const [otherIngredients, setOtherIngredients] = useState('');
-  const [showSuccess, setShowSuccess] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+  const isEditing = params.source === 'profile';
 
-  function toggleConcern(concern) {
-    setSelectedConcerns((previous) =>
-      previous.includes(concern)
-        ? previous.filter((item) => item !== concern)
-        : [...previous, concern]
-    );
-    setErrorMessage('');
+  const { preferences, setPreferences } = useApp();
+
+  const [budget, setBudget] = useState(
+    preferences.budget || ''
+  );
+
+  const [selectedConcerns, setSelectedConcerns] = useState(
+    preferences.concerns || []
+  );
+
+  const [selectedIngredients, setSelectedIngredients] =
+    useState(preferences.avoidIngredients || []);
+
+  const [otherIngredients, setOtherIngredients] =
+    useState('');
+
+  function toggle(item, list, setter) {
+    if (list.includes(item)) {
+      setter(list.filter((value) => value !== item));
+    } else {
+      setter([...list, item]);
+    }
   }
 
-  function toggleIngredient(ingredient) {
-    setSelectedIngredients((previous) =>
-      previous.includes(ingredient)
-        ? previous.filter((item) => item !== ingredient)
-        : [...previous, ingredient]
-    );
-  }
-
-  function savePreferences() {
+  function save() {
     if (!budget) {
-      setErrorMessage('Please select your skincare budget.');
+      Alert.alert(
+        'Choose your budget',
+        'Please select your skincare budget.'
+      );
       return;
     }
 
     if (selectedConcerns.length === 0) {
-      setErrorMessage('Please select at least one skin concern.');
+      Alert.alert(
+        'Select a skin concern',
+        'Please select at least one skin concern.'
+      );
       return;
     }
 
-    setErrorMessage('');
-    setShowSuccess(true);
-  }
+    const avoidIngredients = [
+      ...selectedIngredients,
+      ...(otherIngredients.trim()
+        ? [otherIngredients.trim()]
+        : []),
+    ];
 
-  function continueToHome() {
-    router.replace('/home');
+    setPreferences({
+      budget,
+      concerns: selectedConcerns,
+      avoidIngredients,
+    });
+
+    Alert.alert(
+      'Preferences saved',
+      'Your preferences have been updated.',
+      [
+        {
+          text: 'Continue',
+          onPress: () => {
+            if (isEditing) {
+              router.back();
+            } else {
+              router.replace('/home');
+            }
+          },
+        },
+      ]
+    );
   }
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
-
       <ScrollView
-        contentContainerStyle={styles.container}
+        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.logoCircle}>
-            <Text style={styles.logoText}>S</Text>
-          </View>
+        <View style={styles.topRow}>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={styles.back}
+          >
+            <Text style={styles.backText}>‹</Text>
+          </TouchableOpacity>
 
-          <Text style={styles.brandName}>SkinWise</Text>
-          <Text style={styles.stepText}>YOUR SKINCARE PROFILE</Text>
+          <Text style={styles.step}>
+            {isEditing
+              ? 'UPDATE PREFERENCES'
+              : 'YOUR SKIN PROFILE'}
+          </Text>
+
+          <View style={{ width: 35 }} />
         </View>
 
-        <View style={styles.progressTrack}>
+        <View style={styles.progress}>
           <View style={styles.progressFill} />
         </View>
 
-        <Text style={styles.heading}>Let's get to know your skin</Text>
+        <View style={styles.hero}>
+          <Text style={styles.heroEmoji}>🌷</Text>
 
-        <Text style={styles.subtitle}>
-          Tell us a little about your preferences so you can explore skincare
-          products that fit your needs and budget.
-        </Text>
+          <Text style={styles.heroTitle}>
+            {isEditing
+              ? 'Update your preferences'
+              : "Let's get to know your skin!"}
+          </Text>
 
-        {/* Budget section */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeadingRow}>
-            <View style={[styles.numberCircle, { backgroundColor: COLORS.lilac }]}>
-              <Text style={[styles.numberText, { color: COLORS.lilacDark }]}>
-                01
-              </Text>
-            </View>
+          <Text style={styles.heroText}>
+            Choose the budget, concerns and ingredient
+            preferences you want SkinWise to use when helping
+            you explore the catalogue.
+          </Text>
 
-            <View style={styles.sectionTitleContainer}>
-              <Text style={styles.sectionTitle}>What's your budget?</Text>
-              <Text style={styles.sectionSubtitle}>
-                Choose your preferred spending range
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.optionsContainer}>
-            {budgetOptions.map((option) => {
-              const isSelected = budget === option;
-
-              return (
-                <TouchableOpacity
-                  key={option}
-                  style={[
-                    styles.budgetOption,
-                    isSelected && styles.selectedBudgetOption,
-                  ]}
-                  onPress={() => {
-                    setBudget(option);
-                    setErrorMessage('');
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.optionText,
-                      isSelected && styles.selectedOptionText,
-                    ]}
-                  >
-                    {option}
-                  </Text>
-
-                  <View
-                    style={[
-                      styles.radioOuter,
-                      isSelected && styles.radioOuterSelected,
-                    ]}
-                  >
-                    {isSelected && <View style={styles.radioInner} />}
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+          <Text style={styles.heroTag}>
+            YOUR SKIN, YOUR WAY
+          </Text>
         </View>
 
-        {/* Skin concerns section */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeadingRow}>
-            <View style={[styles.numberCircle, { backgroundColor: COLORS.matcha }]}>
-              <Text style={[styles.numberText, { color: COLORS.matchaDark }]}>
-                02
-              </Text>
-            </View>
-
-            <View style={styles.sectionTitleContainer}>
-              <Text style={styles.sectionTitle}>Your skin concerns</Text>
-              <Text style={styles.sectionSubtitle}>
-                Select all that apply
-              </Text>
-            </View>
+        <View style={styles.sectionHeader}>
+          <View style={styles.numberCircle}>
+            <Text style={styles.number}>01</Text>
           </View>
 
-          <View style={styles.chipContainer}>
-            {concernOptions.map((concern) => {
-              const isSelected = selectedConcerns.includes(concern);
+          <View>
+            <Text style={styles.sectionTitle}>
+              Your monthly budget
+            </Text>
 
-              return (
-                <TouchableOpacity
-                  key={concern}
-                  style={[
-                    styles.chip,
-                    isSelected && styles.selectedConcernChip,
-                  ]}
-                  onPress={() => toggleConcern(concern)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.chipEmoji}>
-                    {isSelected ? '✓' : '+'}
-                  </Text>
-
-                  <Text
-                    style={[
-                      styles.chipText,
-                      isSelected && styles.selectedConcernText,
-                    ]}
-                  >
-                    {concern}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Ingredient section */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeadingRow}>
-            <View style={[styles.numberCircle, { backgroundColor: COLORS.pink }]}>
-              <Text style={[styles.numberText, { color: COLORS.pinkDark }]}>
-                03
-              </Text>
-            </View>
-
-            <View style={styles.sectionTitleContainer}>
-              <Text style={styles.sectionTitle}>Ingredients to avoid</Text>
-              <Text style={styles.sectionSubtitle}>
-                Select ingredients you prefer to avoid
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.chipContainer}>
-            {ingredientOptions.map((ingredient) => {
-              const isSelected = selectedIngredients.includes(ingredient);
-
-              return (
-                <TouchableOpacity
-                  key={ingredient}
-                  style={[
-                    styles.chip,
-                    isSelected && styles.selectedIngredientChip,
-                  ]}
-                  onPress={() => toggleIngredient(ingredient)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.chipEmoji}>
-                    {isSelected ? '✓' : '+'}
-                  </Text>
-
-                  <Text
-                    style={[
-                      styles.chipText,
-                      isSelected && styles.selectedIngredientText,
-                    ]}
-                  >
-                    {ingredient}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          {selectedIngredients.includes('Other') && (
-            <TextInput
-              style={styles.otherInput}
-              placeholder="Enter another ingredient..."
-              placeholderTextColor={COLORS.muted}
-              value={otherIngredients}
-              onChangeText={setOtherIngredients}
-              autoCapitalize="sentences"
-            />
-          )}
-
-          <View style={styles.infoBox}>
-            <Text style={styles.infoIcon}>ⓘ</Text>
-            <Text style={styles.infoText}>
-              These preferences help you review product ingredient information.
-              They do not guarantee that a product is suitable or allergy-safe.
+            <Text style={styles.sectionSub}>
+              How much would you like to spend?
             </Text>
           </View>
         </View>
 
-        {/* Error message */}
-        {errorMessage !== '' && (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{errorMessage}</Text>
-          </View>
-        )}
+        <View style={styles.budgetGrid}>
+          {budgets.map((item, index) => {
+            const selected = budget === item;
 
-        {/* Success message or Save button */}
-        {showSuccess ? (
-          <View style={styles.successCard}>
-            <Text style={styles.successEmoji}>🎉</Text>
+            return (
+              <TouchableOpacity
+                key={item}
+                onPress={() => setBudget(item)}
+                style={[
+                  styles.budgetCard,
+                  selected && styles.selectedCard,
+                ]}
+              >
+                <Text style={styles.budgetEmoji}>
+                  {['🌱', '🌼', '🌸', '💜'][index]}
+                </Text>
 
-            <Text style={styles.successTitle}>You're all set!</Text>
+                <Text
+                  style={[
+                    styles.optionText,
+                    selected && styles.selectedText,
+                  ]}
+                >
+                  {item}
+                </Text>
 
-            <Text style={styles.successDescription}>
-              Your skincare preferences have been saved for this session.
-              Let's explore products on SkinWise!
-            </Text>
+                <View
+                  style={[
+                    styles.radio,
+                    selected && styles.radioSelected,
+                  ]}
+                >
+                  {selected && (
+                    <View style={styles.radioDot} />
+                  )}
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
 
-            <TouchableOpacity
-              style={styles.saveButton}
-              onPress={continueToHome}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.saveButtonText}>
-                Continue to SkinWise
-              </Text>
-              <Text style={styles.saveArrow}>→</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <TouchableOpacity
-            style={styles.saveButton}
-            onPress={savePreferences}
-            activeOpacity={0.85}
+        <View style={styles.sectionHeader}>
+          <View
+            style={[
+              styles.numberCircle,
+              styles.pinkCircle,
+            ]}
           >
-            <Text style={styles.saveButtonText}>
-              Save My Preferences
-            </Text>
-            <Text style={styles.saveArrow}>→</Text>
-          </TouchableOpacity>
-        )}
+            <Text style={styles.number}>02</Text>
+          </View>
 
-        <Text style={styles.footerText}>
-          Made with care ♡ for your skincare journey
-        </Text>
+          <View>
+            <Text style={styles.sectionTitle}>
+              Your skin concerns
+            </Text>
+
+            <Text style={styles.sectionSub}>
+              Select all that apply.
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.concernsGrid}>
+          {concerns.map((item) => {
+            const selected = selectedConcerns.includes(
+              item.name
+            );
+
+            return (
+              <TouchableOpacity
+                key={item.name}
+                onPress={() =>
+                  toggle(
+                    item.name,
+                    selectedConcerns,
+                    setSelectedConcerns
+                  )
+                }
+                style={[
+                  styles.concernCard,
+                  selected && styles.selectedCard,
+                ]}
+              >
+                <Text style={styles.concernEmoji}>
+                  {item.emoji}
+                </Text>
+
+                <Text
+                  style={[
+                    styles.optionText,
+                    selected && styles.selectedText,
+                  ]}
+                >
+                  {item.name}
+                </Text>
+
+                <Text
+                  style={[
+                    styles.check,
+                    selected && styles.checkSelected,
+                  ]}
+                >
+                  {selected ? '✓' : '+'}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={styles.sectionHeader}>
+          <View
+            style={[
+              styles.numberCircle,
+              styles.greenCircle,
+            ]}
+          >
+            <Text style={styles.number}>03</Text>
+          </View>
+
+          <View>
+            <Text style={styles.sectionTitle}>
+              Ingredients to avoid
+            </Text>
+
+            <Text style={styles.sectionSub}>
+              Choose any known preferences (optional).
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.ingredientCard}>
+          {ingredientOptions.map((item) => {
+            const selected = selectedIngredients.includes(
+              item
+            );
+
+            return (
+              <TouchableOpacity
+                key={item}
+                style={styles.ingredientRow}
+                onPress={() =>
+                  toggle(
+                    item,
+                    selectedIngredients,
+                    setSelectedIngredients
+                  )
+                }
+              >
+                <View
+                  style={[
+                    styles.checkbox,
+                    selected && styles.checkboxSelected,
+                  ]}
+                >
+                  {selected && (
+                    <Text style={styles.checkboxTick}>
+                      ✓
+                    </Text>
+                  )}
+                </View>
+
+                <Text style={styles.ingredientText}>
+                  {item}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+
+          <Text style={styles.otherLabel}>
+            Other ingredient (optional)
+          </Text>
+
+          <TextInput
+            value={otherIngredients}
+            onChangeText={setOtherIngredients}
+            placeholder="Type an ingredient name"
+            placeholderTextColor="#A49BAA"
+            style={styles.input}
+          />
+        </View>
+
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>
+            Ingredient preferences are a text-based screening
+            aid only. They do not diagnose skin conditions or
+            guarantee allergy safety. Always check current
+            product packaging.
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          style={styles.saveButton}
+          onPress={save}
+        >
+          <Text style={styles.saveButtonText}>
+            {isEditing
+              ? 'Save changes'
+              : 'Save my preferences  →'}
+          </Text>
+        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
@@ -359,331 +387,321 @@ export default function QuestionnaireScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
 
-  container: {
-    paddingHorizontal: 22,
-    paddingTop: 20,
+  content: {
+    padding: 20,
     paddingBottom: 35,
   },
 
-  header: {
+  topRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 22,
+    justifyContent: 'space-between',
   },
 
-  logoCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 18,
-    backgroundColor: COLORS.lilac,
+  back: {
+    width: 35,
+    height: 35,
+    borderRadius: 12,
+    backgroundColor: '#F2ECF8',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 7,
   },
 
-  logoText: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: COLORS.lilacDark,
+  backText: {
+    color: '#76618F',
+    fontSize: 25,
+    lineHeight: 28,
   },
 
-  brandName: {
-    fontSize: 23,
-    fontWeight: 'bold',
-    color: COLORS.lilacText,
-    letterSpacing: 0.5,
+  step: {
+    color: '#9A8BA6',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.4,
   },
 
-  stepText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.muted,
-    letterSpacing: 2,
-    marginTop: 6,
-  },
-
-  progressTrack: {
-    height: 6,
-    backgroundColor: '#F0EDF2',
-    borderRadius: 10,
-    marginBottom: 27,
-    overflow: 'hidden',
+  progress: {
+    height: 5,
+    backgroundColor: '#F0ECF2',
+    borderRadius: 5,
+    marginTop: 13,
+    marginBottom: 19,
   },
 
   progressFill: {
     width: '100%',
-    height: '100%',
-    backgroundColor: COLORS.matchaDark,
+    height: 5,
+    backgroundColor: '#A8B99A',
+    borderRadius: 5,
+  },
+
+  hero: {
+    backgroundColor: '#F2ECF8',
+    borderRadius: 22,
+    padding: 20,
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+
+  heroEmoji: {
+    fontSize: 36,
+  },
+
+  heroTitle: {
+    color: '#554466',
+    fontSize: 20,
+    fontWeight: '900',
+    textAlign: 'center',
+    marginTop: 8,
+  },
+
+  heroText: {
+    color: '#81758B',
+    fontSize: 10,
+    lineHeight: 16,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+
+  heroTag: {
+    color: '#806B94',
+    backgroundColor: '#FFFFFFAA',
     borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1,
+    marginTop: 12,
+    overflow: 'hidden',
   },
 
-  heading: {
-    fontSize: 27,
-    fontWeight: 'bold',
-    color: COLORS.text,
-    marginBottom: 9,
-  },
-
-  subtitle: {
-    fontSize: 14,
-    color: COLORS.muted,
-    lineHeight: 22,
-    marginBottom: 28,
-  },
-
-  section: {
-    marginBottom: 30,
-  },
-
-  sectionHeadingRow: {
+  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 17,
+    marginBottom: 13,
+    marginTop: 3,
   },
 
   numberCircle: {
-    width: 43,
-    height: 43,
-    borderRadius: 15,
-    justifyContent: 'center',
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: '#EAF0E5',
     alignItems: 'center',
-    marginRight: 12,
+    justifyContent: 'center',
+    marginRight: 10,
   },
 
-  numberText: {
-    fontSize: 13,
-    fontWeight: 'bold',
+  pinkCircle: {
+    backgroundColor: '#FCEAF0',
   },
 
-  sectionTitleContainer: {
-    flex: 1,
+  greenCircle: {
+    backgroundColor: '#EAF0E5',
+  },
+
+  number: {
+    color: '#718067',
+    fontSize: 10,
+    fontWeight: '900',
   },
 
   sectionTitle: {
-    fontSize: 17,
-    fontWeight: 'bold',
-    color: COLORS.text,
+    color: '#465647',
+    fontSize: 15,
+    fontWeight: '900',
   },
 
-  sectionSubtitle: {
-    fontSize: 12,
-    color: COLORS.muted,
-    marginTop: 4,
+  sectionSub: {
+    color: '#96909A',
+    fontSize: 10,
+    marginTop: 3,
   },
 
-  optionsContainer: {
-    gap: 10,
-  },
-
-  budgetOption: {
-    minHeight: 54,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 15,
-    paddingHorizontal: 16,
+  budgetGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: COLORS.white,
+    rowGap: 9,
+    marginBottom: 22,
   },
 
-  selectedBudgetOption: {
-    backgroundColor: '#F5F0FA',
-    borderColor: COLORS.lilacDark,
-    borderWidth: 1.5,
+  budgetCard: {
+    width: '48.5%',
+    minHeight: 68,
+    borderWidth: 1,
+    borderColor: '#EEE8F1',
+    borderRadius: 14,
+    padding: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+
+  selectedCard: {
+    borderColor: '#B9A4D3',
+    backgroundColor: '#F7F2FA',
+  },
+
+  budgetEmoji: {
+    fontSize: 18,
+    marginRight: 7,
   },
 
   optionText: {
-    fontSize: 14,
-    color: COLORS.text,
-    fontWeight: '500',
+    flex: 1,
+    color: '#766E7C',
+    fontSize: 9,
+    fontWeight: '700',
   },
 
-  selectedOptionText: {
-    color: COLORS.lilacText,
-    fontWeight: 'bold',
+  selectedText: {
+    color: '#66517E',
+    fontWeight: '900',
   },
 
-  radioOuter: {
-    width: 21,
-    height: 21,
-    borderRadius: 11,
-    borderWidth: 1.5,
-    borderColor: '#CFC7D5',
+  radio: {
+    width: 15,
+    height: 15,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CFC6D5',
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  radioOuterSelected: {
-    borderColor: COLORS.lilacDark,
+  radioSelected: {
+    borderColor: '#927FA5',
   },
 
-  radioInner: {
-    width: 11,
-    height: 11,
-    borderRadius: 6,
-    backgroundColor: COLORS.lilacDark,
+  radioDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#927FA5',
   },
 
-  chipContainer: {
+  concernsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    justifyContent: 'space-between',
+    rowGap: 9,
+    marginBottom: 22,
   },
 
-  chip: {
+  concernCard: {
+    width: '48.5%',
+    borderWidth: 1,
+    borderColor: '#EEE8F1',
+    borderRadius: 14,
+    padding: 11,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    borderRadius: 25,
+    backgroundColor: '#FFFFFF',
+  },
+
+  concernEmoji: {
+    fontSize: 16,
+    marginRight: 7,
+  },
+
+  check: {
+    color: '#A8B99A',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+
+  checkSelected: {
+    color: '#76618F',
+  },
+
+  ingredientCard: {
     borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
-  },
-
-  chipEmoji: {
-    fontSize: 13,
-    marginRight: 6,
-    color: COLORS.muted,
-    fontWeight: 'bold',
-  },
-
-  chipText: {
-    fontSize: 12,
-    color: COLORS.text,
-    fontWeight: '500',
-  },
-
-  selectedConcernChip: {
-    backgroundColor: '#EDF4E7',
-    borderColor: COLORS.matchaDark,
-  },
-
-  selectedConcernText: {
-    color: '#526B42',
-    fontWeight: 'bold',
-  },
-
-  selectedIngredientChip: {
-    backgroundColor: '#FCEEF3',
-    borderColor: COLORS.pinkDark,
-  },
-
-  selectedIngredientText: {
-    color: '#A75F7D',
-    fontWeight: 'bold',
-  },
-
-  otherInput: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 14,
-    paddingHorizontal: 15,
-    paddingVertical: 13,
-    marginTop: 14,
-    fontSize: 13,
-    color: COLORS.text,
-  },
-
-  infoBox: {
-    flexDirection: 'row',
-    backgroundColor: '#F5F1F8',
-    borderRadius: 13,
-    padding: 13,
-    marginTop: 18,
-  },
-
-  infoIcon: {
-    color: COLORS.lilacDark,
-    fontSize: 17,
-    marginRight: 9,
-    fontWeight: 'bold',
-  },
-
-  infoText: {
-    flex: 1,
-    color: COLORS.muted,
-    fontSize: 11,
-    lineHeight: 18,
-  },
-
-  errorBox: {
-    backgroundColor: '#FCEEF1',
-    padding: 13,
-    borderRadius: 12,
+    borderColor: '#EEE8F1',
+    borderRadius: 16,
+    padding: 14,
     marginBottom: 15,
   },
 
-  errorText: {
-    color: '#A84F68',
-    fontSize: 13,
-    textAlign: 'center',
+  ingredientRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#CFC6D5',
+    marginRight: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  checkboxSelected: {
+    backgroundColor: '#927FA5',
+    borderColor: '#927FA5',
+  },
+
+  checkboxTick: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+
+  ingredientText: {
+    color: '#62596A',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+
+  otherLabel: {
+    color: '#A08DAE',
+    fontSize: 9,
+    fontWeight: '900',
+    marginTop: 12,
+    marginBottom: 7,
+  },
+
+  input: {
+    height: 43,
+    borderWidth: 1,
+    borderColor: '#EAE4EE',
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    color: '#51475A',
+    fontSize: 11,
+  },
+
+  notice: {
+    backgroundColor: '#FFF5F8',
+    borderRadius: 13,
+    padding: 12,
+    marginBottom: 15,
+  },
+
+  noticeText: {
+    color: '#A66F85',
+    fontSize: 9,
+    lineHeight: 14,
   },
 
   saveButton: {
-    backgroundColor: COLORS.lilacDark,
-    borderRadius: 16,
-    minHeight: 57,
-    paddingHorizontal: 20,
-    flexDirection: 'row',
+    backgroundColor: '#A8B99A',
+    borderRadius: 14,
+    padding: 16,
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 5,
-    shadowColor: '#80649B',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.18,
-    shadowRadius: 9,
-    elevation: 4,
   },
 
   saveButtonText: {
-    color: COLORS.white,
-    fontSize: 15,
-    fontWeight: 'bold',
-  },
-
-  saveArrow: {
-    color: COLORS.white,
-    fontSize: 21,
-    marginLeft: 10,
-  },
-
-  successCard: {
-    backgroundColor: '#F2ECF8',
-    borderRadius: 22,
-    padding: 22,
-    alignItems: 'center',
-    marginTop: 10,
-    marginBottom: 15,
-  },
-
-  successEmoji: {
-    fontSize: 45,
-    marginBottom: 12,
-  },
-
-  successTitle: {
-    fontSize: 23,
-    fontWeight: 'bold',
-    color: '#554466',
-    marginBottom: 10,
-  },
-
-  successDescription: {
-    fontSize: 13,
-    color: '#756B7D',
-    lineHeight: 21,
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-
-  footerText: {
-    color: COLORS.muted,
-    fontSize: 11,
-    textAlign: 'center',
-    marginTop: 24,
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '900',
   },
 });
