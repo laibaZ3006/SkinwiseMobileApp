@@ -1,6 +1,7 @@
 import { Link, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -12,19 +13,72 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useApp } from '../context/AppContext';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { user, authLoading, userDataLoading, profile, signIn } = useApp();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleLogin() {
-    if (!email.trim() || !password.trim()) {
+  // Automatically restore signed-in users across app restarts
+  useEffect(() => {
+    if (!authLoading && user && !userDataLoading) {
+      if (profile.onboardingCompleted) {
+        router.replace('/home');
+      } else {
+        router.replace('/questionnaire');
+      }
+    }
+  }, [authLoading, user, userDataLoading, profile.onboardingCompleted, router]);
+
+  async function handleLogin() {
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
       Alert.alert('Missing information', 'Please enter your email and password.');
       return;
     }
 
-    router.push('/questionnaire');
+    if (!cleanEmail.includes('@')) {
+      Alert.alert('Invalid email', 'Please enter a valid email address.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { error } = await signIn(cleanEmail, password);
+      if (error) {
+        Alert.alert('Login failed', error.message);
+      }
+    } catch (error) {
+      Alert.alert(
+        'Connection error',
+        error?.message || 'Unable to reach SkinWise right now. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (authLoading || (user && userDataLoading)) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.loadingWrap}>
+          <View style={styles.logoCircle}>
+            <Text style={styles.logoText}>S</Text>
+          </View>
+          <Text style={styles.appName}>SkinWise</Text>
+          <ActivityIndicator
+            size="small"
+            color="#76618F"
+            style={{ marginTop: 18 }}
+          />
+          <Text style={styles.loadingText}>Loading your skincare space...</Text>
+        </View>
+      </SafeAreaView>
+    );
   }
 
   return (
@@ -61,6 +115,7 @@ export default function LoginScreen() {
               onChangeText={setEmail}
               keyboardType="email-address"
               autoCapitalize="none"
+              editable={!submitting}
             />
 
             <Text style={styles.label}>Password</Text>
@@ -71,13 +126,22 @@ export default function LoginScreen() {
               value={password}
               onChangeText={setPassword}
               secureTextEntry
+              editable={!submitting}
             />
 
             <TouchableOpacity
-              style={styles.primaryButton}
+              style={[
+                styles.primaryButton,
+                submitting && styles.buttonDisabled,
+              ]}
               onPress={handleLogin}
+              disabled={submitting}
             >
-              <Text style={styles.primaryButtonText}>Log In</Text>
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryButtonText}>Log In</Text>
+              )}
             </TouchableOpacity>
 
             <View style={styles.signupRow}>
@@ -104,6 +168,17 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+  },
+  loadingWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  loadingText: {
+    color: '#887C92',
+    fontSize: 12,
+    marginTop: 10,
   },
   scrollContent: {
     flexGrow: 1,
@@ -182,6 +257,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 8,
+  },
+  buttonDisabled: {
+    opacity: 0.7,
   },
   primaryButtonText: {
     color: '#FFFFFF',

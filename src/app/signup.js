@@ -1,30 +1,39 @@
 import { Link, useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
-    Alert,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useApp } from '../context/AppContext';
 
 export default function SignupScreen() {
   const router = useRouter();
+  const { signUp } = useApp();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSignup() {
-    if (!name.trim() || !email.trim() || !password.trim()) {
+  async function handleSignup() {
+    const cleanName = name.trim();
+    const cleanEmail = email.trim();
+
+    if (!cleanName || !cleanEmail || !password) {
       Alert.alert('Missing information', 'Please complete all fields.');
       return;
     }
 
-    if (!email.includes('@')) {
+    if (!cleanEmail.includes('@')) {
       Alert.alert('Invalid email', 'Please enter a valid email address.');
       return;
     }
@@ -34,75 +43,121 @@ export default function SignupScreen() {
       return;
     }
 
-    router.push('/questionnaire');
+    setSubmitting(true);
+    try {
+      const { data, error } = await signUp(cleanName, cleanEmail, password);
+      if (error) {
+        Alert.alert('Sign up failed', error.message);
+        return;
+      }
+
+      if (data?.session) {
+        router.replace('/questionnaire');
+      } else {
+        Alert.alert(
+          'Account created!',
+          'Please check your email inbox to confirm your account, then return here to log in.',
+          [{ text: 'Go to Log In', onPress: () => router.replace('/') }]
+        );
+      }
+    } catch (error) {
+      Alert.alert(
+        'Connection error',
+        error?.message || 'Unable to create your account right now. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.logoCircle}>
-          <Text style={styles.logoText}>S</Text>
-        </View>
-
-        <Text style={styles.appName}>SkinWise</Text>
-        <Text style={styles.tagline}>Start your skincare journey</Text>
-
-        <View style={styles.card}>
-          <Text style={styles.heading}>Create Account</Text>
-          <Text style={styles.description}>
-            Enter your details to get started.
-          </Text>
-
-          <Text style={styles.label}>Full name</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Enter your name"
-            placeholderTextColor="#999999"
-            value={name}
-            onChangeText={setName}
-          />
-
-          <Text style={styles.label}>Email address</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Enter your email"
-            placeholderTextColor="#999999"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
-
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Create a password"
-            placeholderTextColor="#999999"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-          />
-
-          <TouchableOpacity
-            style={styles.primaryButton}
-            onPress={handleSignup}
-          >
-            <Text style={styles.primaryButtonText}>Create Account</Text>
-          </TouchableOpacity>
-
-          <View style={styles.loginRow}>
-            <Text style={styles.footerText}>Already have an account? </Text>
-            <Link href="/" style={styles.linkText}>
-              Log In
-            </Link>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.logoCircle}>
+            <Text style={styles.logoText}>S</Text>
           </View>
-        </View>
-      </ScrollView>
+
+          <Text style={styles.appName}>SkinWise</Text>
+          <Text style={styles.tagline}>Start your skincare journey</Text>
+
+          <View style={styles.card}>
+            <Text style={styles.heading}>Create Account</Text>
+            <Text style={styles.description}>
+              Enter your details to get started.
+            </Text>
+
+            <Text style={styles.label}>Full name</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your name"
+              placeholderTextColor="#999999"
+              value={name}
+              onChangeText={setName}
+              editable={!submitting}
+            />
+
+            <Text style={styles.label}>Email address</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your email"
+              placeholderTextColor="#999999"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              editable={!submitting}
+            />
+
+            <Text style={styles.label}>Password</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Create a password (min. 6 characters)"
+              placeholderTextColor="#999999"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              editable={!submitting}
+            />
+
+            <TouchableOpacity
+              style={[
+                styles.primaryButton,
+                submitting && styles.buttonDisabled,
+              ]}
+              onPress={handleSignup}
+              disabled={submitting}
+            >
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryButtonText}>Create Account</Text>
+              )}
+            </TouchableOpacity>
+
+            <View style={styles.loginRow}>
+              <Text style={styles.footerText}>Already have an account? </Text>
+              <Link href="/" style={styles.linkText}>
+                Log In
+              </Link>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
@@ -183,6 +238,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 8,
+  },
+  buttonDisabled: {
+    opacity: 0.7,
   },
   primaryButtonText: {
     color: '#FFFFFF',

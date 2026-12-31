@@ -1,9 +1,7 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
-  useLocalSearchParams,
-  useRouter,
-} from 'expo-router';
-import { useState } from 'react';
-import {
+  ActivityIndicator,
   Alert,
   ScrollView,
   StyleSheet,
@@ -14,29 +12,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApp } from '../context/AppContext';
-
-const budgets = [
-  'Under Rs. 1,000',
-  'Rs. 1,000 - 2,500',
-  'Rs. 2,500 - 5,000',
-  'Rs. 5,000+',
-];
-
-const concerns = [
-  { name: 'Acne', emoji: '🌸' },
-  { name: 'Oiliness', emoji: '✨' },
-  { name: 'Dryness', emoji: '💧' },
-  { name: 'Sensitivity', emoji: '🌷' },
-  { name: 'Dark spots', emoji: '☀️' },
-  { name: 'Uneven texture', emoji: '🌿' },
-];
-
-const ingredientOptions = [
-  'Fragrance',
-  'Alcohol',
-  'Essential oils',
-  'Artificial dyes',
-];
+import { AVOID_INGREDIENT_OPTIONS, CONCERN_OPTIONS } from '../data/products';
+import {
+  BUDGET_PRESETS,
+  formatPKR,
+  MIN_BUDGET_PKR,
+} from '../lib/budget';
 
 export default function QuestionnaireScreen() {
   const router = useRouter();
@@ -44,21 +25,56 @@ export default function QuestionnaireScreen() {
 
   const isEditing = params.source === 'profile';
 
-  const { preferences, setPreferences } = useApp();
+  const { preferences, savePreferences, user } = useApp();
 
-  const [budget, setBudget] = useState(
-    preferences.budget || ''
-  );
+  const initialBudget =
+    preferences.budgetLimit >= MIN_BUDGET_PKR
+      ? preferences.budgetLimit
+      : MIN_BUDGET_PKR;
+
+  const [budgetLimit, setBudgetLimit] = useState(initialBudget);
+  const [customBudget, setCustomBudget] = useState(String(initialBudget));
 
   const [selectedConcerns, setSelectedConcerns] = useState(
     preferences.concerns || []
   );
 
-  const [selectedIngredients, setSelectedIngredients] =
-    useState(preferences.avoidIngredients || []);
+  const presetAvoidLower = AVOID_INGREDIENT_OPTIONS.map((x) => x.toLowerCase());
 
-  const [otherIngredients, setOtherIngredients] =
-    useState('');
+  const [selectedIngredients, setSelectedIngredients] = useState(
+    (preferences.avoidIngredients || []).filter((item) =>
+      presetAvoidLower.includes(item.toLowerCase())
+    )
+  );
+
+  const [otherIngredients, setOtherIngredients] = useState(
+    (preferences.avoidIngredients || [])
+      .filter((item) => !presetAvoidLower.includes(item.toLowerCase()))
+      .join(', ')
+  );
+
+  const [saving, setSaving] = useState(false);
+
+  // Sync when profile finishes loading from Supabase
+  useEffect(() => {
+    const nextBudget =
+      preferences.budgetLimit >= MIN_BUDGET_PKR
+        ? preferences.budgetLimit
+        : MIN_BUDGET_PKR;
+    setBudgetLimit(nextBudget);
+    setCustomBudget(String(nextBudget));
+    setSelectedConcerns(preferences.concerns || []);
+    setSelectedIngredients(
+      (preferences.avoidIngredients || []).filter((item) =>
+        presetAvoidLower.includes(item.toLowerCase())
+      )
+    );
+    setOtherIngredients(
+      (preferences.avoidIngredients || [])
+        .filter((item) => !presetAvoidLower.includes(item.toLowerCase()))
+        .join(', ')
+    );
+  }, [preferences.budgetLimit, preferences.concerns, preferences.avoidIngredients]);
 
   function toggle(item, list, setter) {
     if (list.includes(item)) {
@@ -68,11 +84,37 @@ export default function QuestionnaireScreen() {
     }
   }
 
-  function save() {
-    if (!budget) {
+  function handleSelectPreset(value) {
+    setBudgetLimit(value);
+    setCustomBudget(String(value));
+  }
+
+  function handleCustomBudgetChange(text) {
+    const digitsOnly = text.replace(/[^0-9]/g, '');
+    setCustomBudget(digitsOnly);
+    const parsed = Number(digitsOnly);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      setBudgetLimit(parsed);
+    } else {
+      setBudgetLimit(0);
+    }
+  }
+
+  async function save() {
+    if (!user) {
+      Alert.alert('Please log in', 'You need to sign in to save your preferences.', [
+        { text: 'Go to Log In', onPress: () => router.replace('/') },
+      ]);
+      return;
+    }
+
+    const parsedBudget = Number(customBudget.replace(/[^0-9]/g, ''));
+    if (!Number.isFinite(parsedBudget) || parsedBudget < MIN_BUDGET_PKR) {
       Alert.alert(
-        'Choose your budget',
-        'Please select your skincare budget.'
+        'Minimum budget is Rs. 3,000',
+        `Please enter a monthly skincare budget of at least ${formatPKR(
+          MIN_BUDGET_PKR
+        )}.`
       );
       return;
     }
@@ -85,55 +127,78 @@ export default function QuestionnaireScreen() {
       return;
     }
 
-    const avoidIngredients = [
-      ...selectedIngredients,
-      ...(otherIngredients.trim()
-        ? [otherIngredients.trim()]
-        : []),
-    ];
+    const extras = otherIngredients
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
 
-    setPreferences({
-      budget,
-      concerns: selectedConcerns,
-      avoidIngredients,
-    });
-
-    Alert.alert(
-      'Preferences saved',
-      'Your preferences have been updated.',
-      [
-        {
-          text: 'Continue',
-          onPress: () => {
-            if (isEditing) {
-              router.back();
-            } else {
-              router.replace('/home');
-            }
-          },
-        },
-      ]
+    const avoidIngredients = Array.from(
+      new Set([...selectedIngredients, ...extras])
     );
+
+    setSaving(true);
+    try {
+      const { ok, error } = await savePreferences({
+        budgetLimit: parsedBudget,
+        concerns: selectedConcerns,
+        avoidIngredients,
+      });
+
+      if (!ok) {
+        Alert.alert(
+          'Could not save preferences',
+          error?.message || 'Please check your connection and try again.'
+        );
+        return;
+      }
+
+      Alert.alert(
+        'Preferences saved',
+        `Monthly budget set to ${formatPKR(parsedBudget)}.`,
+        [
+          {
+            text: 'Continue',
+            onPress: () => {
+              if (isEditing) {
+                router.back();
+              } else {
+                router.replace('/home');
+              }
+            },
+          },
+        ]
+      );
+    } finally {
+      setSaving(false);
+    }
   }
+
+  const parsedBudgetPreview = Number(customBudget.replace(/[^0-9]/g, '')) || 0;
+  const budgetTooLow = parsedBudgetPreview < MIN_BUDGET_PKR;
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={styles.topRow}>
           <TouchableOpacity
-            onPress={() => router.back()}
+            onPress={() => {
+              if (isEditing) {
+                router.back();
+              } else {
+                router.replace('/home');
+              }
+            }}
             style={styles.back}
           >
             <Text style={styles.backText}>‹</Text>
           </TouchableOpacity>
 
           <Text style={styles.step}>
-            {isEditing
-              ? 'UPDATE PREFERENCES'
-              : 'YOUR SKIN PROFILE'}
+            {isEditing ? 'UPDATE PREFERENCES' : 'YOUR SKIN PROFILE'}
           </Text>
 
           <View style={{ width: 35 }} />
@@ -153,14 +218,12 @@ export default function QuestionnaireScreen() {
           </Text>
 
           <Text style={styles.heroText}>
-            Choose the budget, concerns and ingredient
-            preferences you want SkinWise to use when helping
-            you explore the catalogue.
+            Choose your routine budget (minimum Rs. 3,000), skin concerns, and
+            ingredients you want to avoid. SkinWise will save them to your
+            account.
           </Text>
 
-          <Text style={styles.heroTag}>
-            YOUR SKIN, YOUR WAY
-          </Text>
+          <Text style={styles.heroTag}>YOUR SKIN, YOUR WAY</Text>
         </View>
 
         <View style={styles.sectionHeader}>
@@ -169,117 +232,103 @@ export default function QuestionnaireScreen() {
           </View>
 
           <View>
-            <Text style={styles.sectionTitle}>
-              Your monthly budget
-            </Text>
-
+            <Text style={styles.sectionTitle}>Your monthly budget</Text>
             <Text style={styles.sectionSub}>
-              How much would you like to spend?
+              Minimum Rs. 3,000 PKR — updates automatically as you build your
+              routine.
             </Text>
           </View>
         </View>
 
         <View style={styles.budgetGrid}>
-          {budgets.map((item, index) => {
-            const selected = budget === item;
+          {BUDGET_PRESETS.map((item) => {
+            const selected = parsedBudgetPreview === item.value;
 
             return (
               <TouchableOpacity
-                key={item}
-                onPress={() => setBudget(item)}
-                style={[
-                  styles.budgetCard,
-                  selected && styles.selectedCard,
-                ]}
+                key={item.value}
+                onPress={() => handleSelectPreset(item.value)}
+                style={[styles.budgetCard, selected && styles.selectedCard]}
               >
-                <Text style={styles.budgetEmoji}>
-                  {['🌱', '🌼', '🌸', '💜'][index]}
-                </Text>
+                <Text style={styles.budgetEmoji}>{item.emoji}</Text>
 
-                <Text
-                  style={[
-                    styles.optionText,
-                    selected && styles.selectedText,
-                  ]}
-                >
-                  {item}
-                </Text>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[
+                      styles.optionText,
+                      selected && styles.selectedText,
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                  <Text style={styles.optionHint}>{item.hint}</Text>
+                </View>
 
                 <View
-                  style={[
-                    styles.radio,
-                    selected && styles.radioSelected,
-                  ]}
+                  style={[styles.radio, selected && styles.radioSelected]}
                 >
-                  {selected && (
-                    <View style={styles.radioDot} />
-                  )}
+                  {selected && <View style={styles.radioDot} />}
                 </View>
               </TouchableOpacity>
             );
           })}
         </View>
 
+        <View style={styles.customBudgetCard}>
+          <Text style={styles.otherLabel}>
+            Or enter custom budget (PKR, minimum 3,000)
+          </Text>
+          <View style={styles.budgetInputRow}>
+            <Text style={styles.currencyPrefix}>Rs.</Text>
+            <TextInput
+              value={customBudget}
+              onChangeText={handleCustomBudgetChange}
+              placeholder="3000"
+              placeholderTextColor="#A49BAA"
+              keyboardType="number-pad"
+              style={styles.budgetInput}
+            />
+          </View>
+          {budgetTooLow && (
+            <Text style={styles.budgetError}>
+              Minimum budget is Rs. 3,000 PKR.
+            </Text>
+          )}
+        </View>
+
         <View style={styles.sectionHeader}>
-          <View
-            style={[
-              styles.numberCircle,
-              styles.pinkCircle,
-            ]}
-          >
+          <View style={[styles.numberCircle, styles.pinkCircle]}>
             <Text style={styles.number}>02</Text>
           </View>
 
           <View>
-            <Text style={styles.sectionTitle}>
-              Your skin concerns
-            </Text>
-
-            <Text style={styles.sectionSub}>
-              Select all that apply.
-            </Text>
+            <Text style={styles.sectionTitle}>Your skin concerns</Text>
+            <Text style={styles.sectionSub}>Select all that apply.</Text>
           </View>
         </View>
 
         <View style={styles.concernsGrid}>
-          {concerns.map((item) => {
-            const selected = selectedConcerns.includes(
-              item.name
-            );
+          {CONCERN_OPTIONS.map((item) => {
+            const selected = selectedConcerns.includes(item.name);
 
             return (
               <TouchableOpacity
                 key={item.name}
                 onPress={() =>
-                  toggle(
-                    item.name,
-                    selectedConcerns,
-                    setSelectedConcerns
-                  )
+                  toggle(item.name, selectedConcerns, setSelectedConcerns)
                 }
-                style={[
-                  styles.concernCard,
-                  selected && styles.selectedCard,
-                ]}
+                style={[styles.concernCard, selected && styles.selectedCard]}
               >
-                <Text style={styles.concernEmoji}>
-                  {item.emoji}
-                </Text>
+                <Text style={styles.concernEmoji}>{item.emoji}</Text>
 
                 <Text
-                  style={[
-                    styles.optionText,
-                    selected && styles.selectedText,
-                  ]}
+                  style={[styles.optionText, selected && styles.selectedText]}
                 >
                   {item.name}
                 </Text>
 
                 <Text
-                  style={[
-                    styles.check,
-                    selected && styles.checkSelected,
-                  ]}
+                  style={[styles.check, selected && styles.checkSelected]}
                 >
                   {selected ? '✓' : '+'}
                 </Text>
@@ -289,20 +338,12 @@ export default function QuestionnaireScreen() {
         </View>
 
         <View style={styles.sectionHeader}>
-          <View
-            style={[
-              styles.numberCircle,
-              styles.greenCircle,
-            ]}
-          >
+          <View style={[styles.numberCircle, styles.greenCircle]}>
             <Text style={styles.number}>03</Text>
           </View>
 
           <View>
-            <Text style={styles.sectionTitle}>
-              Ingredients to avoid
-            </Text>
-
+            <Text style={styles.sectionTitle}>Ingredients to avoid</Text>
             <Text style={styles.sectionSub}>
               Choose any known preferences (optional).
             </Text>
@@ -310,10 +351,8 @@ export default function QuestionnaireScreen() {
         </View>
 
         <View style={styles.ingredientCard}>
-          {ingredientOptions.map((item) => {
-            const selected = selectedIngredients.includes(
-              item
-            );
+          {AVOID_INGREDIENT_OPTIONS.map((item) => {
+            const selected = selectedIngredients.includes(item);
 
             return (
               <TouchableOpacity
@@ -333,28 +372,22 @@ export default function QuestionnaireScreen() {
                     selected && styles.checkboxSelected,
                   ]}
                 >
-                  {selected && (
-                    <Text style={styles.checkboxTick}>
-                      ✓
-                    </Text>
-                  )}
+                  {selected && <Text style={styles.checkboxTick}>✓</Text>}
                 </View>
 
-                <Text style={styles.ingredientText}>
-                  {item}
-                </Text>
+                <Text style={styles.ingredientText}>{item}</Text>
               </TouchableOpacity>
             );
           })}
 
           <Text style={styles.otherLabel}>
-            Other ingredient (optional)
+            Other ingredients (comma-separated, optional)
           </Text>
 
           <TextInput
             value={otherIngredients}
             onChangeText={setOtherIngredients}
-            placeholder="Type an ingredient name"
+            placeholder="e.g. Glycolic Acid, Kojic Acid"
             placeholderTextColor="#A49BAA"
             style={styles.input}
           />
@@ -362,22 +395,24 @@ export default function QuestionnaireScreen() {
 
         <View style={styles.notice}>
           <Text style={styles.noticeText}>
-            Ingredient preferences are a text-based screening
-            aid only. They do not diagnose skin conditions or
-            guarantee allergy safety. Always check current
-            product packaging.
+            Ingredient preferences are a text-based screening aid only. They do
+            not diagnose skin conditions or guarantee allergy safety. Always
+            check current product packaging.
           </Text>
         </View>
 
         <TouchableOpacity
-          style={styles.saveButton}
+          style={[styles.saveButton, saving && styles.buttonDisabled]}
           onPress={save}
+          disabled={saving}
         >
-          <Text style={styles.saveButtonText}>
-            {isEditing
-              ? 'Save changes'
-              : 'Save my preferences  →'}
-          </Text>
+          {saving ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.saveButtonText}>
+              {isEditing ? 'Save changes' : 'Save my preferences  →'}
+            </Text>
+          )}
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
@@ -389,18 +424,15 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#FFFFFF',
   },
-
   content: {
     padding: 20,
     paddingBottom: 35,
   },
-
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-
   back: {
     width: 35,
     height: 35,
@@ -409,20 +441,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-
   backText: {
     color: '#76618F',
     fontSize: 25,
     lineHeight: 28,
   },
-
   step: {
     color: '#9A8BA6',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 1.4,
   },
-
   progress: {
     height: 5,
     backgroundColor: '#F0ECF2',
@@ -430,14 +459,12 @@ const styles = StyleSheet.create({
     marginTop: 13,
     marginBottom: 19,
   },
-
   progressFill: {
     width: '100%',
     height: 5,
     backgroundColor: '#A8B99A',
     borderRadius: 5,
   },
-
   hero: {
     backgroundColor: '#F2ECF8',
     borderRadius: 22,
@@ -445,11 +472,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 24,
   },
-
   heroEmoji: {
     fontSize: 36,
   },
-
   heroTitle: {
     color: '#554466',
     fontSize: 20,
@@ -457,7 +482,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 8,
   },
-
   heroText: {
     color: '#81758B',
     fontSize: 10,
@@ -465,7 +489,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 8,
   },
-
   heroTag: {
     color: '#806B94',
     backgroundColor: '#FFFFFFAA',
@@ -478,14 +501,12 @@ const styles = StyleSheet.create({
     marginTop: 12,
     overflow: 'hidden',
   },
-
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 13,
     marginTop: 3,
   },
-
   numberCircle: {
     width: 34,
     height: 34,
@@ -495,41 +516,35 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 10,
   },
-
   pinkCircle: {
     backgroundColor: '#FCEAF0',
   },
-
   greenCircle: {
     backgroundColor: '#EAF0E5',
   },
-
   number: {
     color: '#718067',
     fontSize: 10,
     fontWeight: '900',
   },
-
   sectionTitle: {
     color: '#465647',
     fontSize: 15,
     fontWeight: '900',
   },
-
   sectionSub: {
     color: '#96909A',
     fontSize: 10,
     marginTop: 3,
+    maxWidth: 270,
   },
-
   budgetGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     rowGap: 9,
-    marginBottom: 22,
+    marginBottom: 12,
   },
-
   budgetCard: {
     width: '48.5%',
     minHeight: 68,
@@ -541,29 +556,65 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
   },
-
+  customBudgetCard: {
+    borderWidth: 1,
+    borderColor: '#EEE8F1',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingBottom: 13,
+    marginBottom: 22,
+    backgroundColor: '#FBFAFC',
+  },
+  budgetInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    borderWidth: 1,
+    borderColor: '#D5E2D0',
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  currencyPrefix: {
+    color: '#718067',
+    fontSize: 13,
+    fontWeight: '900',
+    marginRight: 6,
+  },
+  budgetInput: {
+    flex: 1,
+    color: '#465647',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  budgetError: {
+    color: '#C25B74',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 6,
+  },
   selectedCard: {
     borderColor: '#B9A4D3',
     backgroundColor: '#F7F2FA',
   },
-
   budgetEmoji: {
     fontSize: 18,
     marginRight: 7,
   },
-
   optionText: {
-    flex: 1,
     color: '#766E7C',
-    fontSize: 9,
-    fontWeight: '700',
+    fontSize: 10,
+    fontWeight: '800',
   },
-
+  optionHint: {
+    color: '#A19AA5',
+    fontSize: 8,
+    marginTop: 2,
+  },
   selectedText: {
     color: '#66517E',
     fontWeight: '900',
   },
-
   radio: {
     width: 15,
     height: 15,
@@ -572,19 +623,17 @@ const styles = StyleSheet.create({
     borderColor: '#CFC6D5',
     alignItems: 'center',
     justifyContent: 'center',
+    marginLeft: 4,
   },
-
   radioSelected: {
     borderColor: '#927FA5',
   },
-
   radioDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
     backgroundColor: '#927FA5',
   },
-
   concernsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -592,7 +641,6 @@ const styles = StyleSheet.create({
     rowGap: 9,
     marginBottom: 22,
   },
-
   concernCard: {
     width: '48.5%',
     borderWidth: 1,
@@ -603,22 +651,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
   },
-
   concernEmoji: {
     fontSize: 16,
     marginRight: 7,
   },
-
   check: {
     color: '#A8B99A',
     fontSize: 16,
     fontWeight: '900',
+    marginLeft: 'auto',
   },
-
   checkSelected: {
     color: '#76618F',
   },
-
   ingredientCard: {
     borderWidth: 1,
     borderColor: '#EEE8F1',
@@ -626,13 +671,11 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 15,
   },
-
   ingredientRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 8,
   },
-
   checkbox: {
     width: 18,
     height: 18,
@@ -643,24 +686,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-
   checkboxSelected: {
     backgroundColor: '#927FA5',
     borderColor: '#927FA5',
   },
-
   checkboxTick: {
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '900',
   },
-
   ingredientText: {
     color: '#62596A',
     fontSize: 11,
     fontWeight: '700',
   },
-
   otherLabel: {
     color: '#A08DAE',
     fontSize: 9,
@@ -668,7 +707,6 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 7,
   },
-
   input: {
     height: 43,
     borderWidth: 1,
@@ -677,28 +715,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     color: '#51475A',
     fontSize: 11,
+    backgroundColor: '#FFFFFF',
   },
-
   notice: {
     backgroundColor: '#FFF5F8',
     borderRadius: 13,
     padding: 12,
     marginBottom: 15,
   },
-
   noticeText: {
     color: '#A66F85',
     fontSize: 9,
     lineHeight: 14,
   },
-
   saveButton: {
     backgroundColor: '#A8B99A',
     borderRadius: 14,
     padding: 16,
     alignItems: 'center',
   },
-
+  buttonDisabled: {
+    opacity: 0.7,
+  },
   saveButtonText: {
     color: '#FFFFFF',
     fontSize: 12,
